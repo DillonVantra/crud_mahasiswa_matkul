@@ -1,0 +1,29 @@
+# 1. Dependencies
+node_modules/
+
+# 2. Build Output (Hasil Compile TypeScript)
+dist/
+build/
+
+# 3. Environment Variables (Rahasia)
+.env
+.env.local
+.env.development
+.env.test
+.env.production
+
+# 4. Logs (File error dari npm)
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 5. OS Files (File sampah otomatis dari Windows/Mac)
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# 6. Editor Settings (Settingan VS Code personal)
+.vscode/
+.idea/
+*.swp
