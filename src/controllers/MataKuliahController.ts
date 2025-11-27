@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { z } from "zod";
+import sequelize from "../config/database";
 
 import MataKuliah from "../models/MataKuliah";
 

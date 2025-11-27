@@ -1,8 +1,11 @@
 import { Request, Response } from "express";
 import { z } from "zod";
+import sequelize from "../config/database";
+import { Transaction } from "sequelize";
 
 import Mahasiswa from "../models/Mahasiswa";
 import MahasiswaMatkul from "../models/MahasiswaMatkul";
+import MataKuliah from "../models/MataKuliah";
 
 export const getMahasiswa = async (req: Request, res: Response) => {
   try {
@@ -32,10 +35,42 @@ const MahasiswaCreateValidator = MahasiswaSchema;
 const MahasiswaUpdateValidator = MahasiswaSchema.partial();
 
 export const createMahasiswa = async (req: Request, res: Response) => {
+  // 1. Mulai Transaksi (Siapkan wadah)
+  const t = await sequelize.transaction();
   try {
     const dataTervalidasi = MahasiswaCreateValidator.parse(req.body);
 
-    const dataSegar = await Mahasiswa.create(dataTervalidasi);
+    // --- VALIDASI TAMBAHAN (PENTING) ---
+    // Cek dulu apakah SEMUA ID mata kuliah yang diminta benar-benar ada?
+    // Biar errornya rapi, bukan error SQL yang aneh.
+    if (
+      dataTervalidasi.mataKuliahIds &&
+      dataTervalidasi.mataKuliahIds.length > 0
+    ) {
+      const jumlahMatkul = await MataKuliah.count({
+        where: {
+          id: dataTervalidasi.mataKuliahIds, // Sequelize otomatis cek "IN [1, 5, 6]"
+        },
+        transaction: t, // Cek menggunakan transaksi juga
+      });
+
+      // Kalau user minta 2 ID (misal 5 dan 6), tapi di DB cuma nemu 1 (ID 5 doang)
+      // Berarti ada ID palsu. Tolak!
+      if (jumlahMatkul !== dataTervalidasi.mataKuliahIds.length) {
+        throw new Error("Salah satu ID Mata Kuliah tidak ditemukan!");
+      }
+    }
+
+    const dataSegar = await Mahasiswa.create(
+      {
+        nim: dataTervalidasi.nim,
+        nama: dataTervalidasi.nama,
+        jurusan: dataTervalidasi.jurusan,
+      },
+      {
+        transaction: t,
+      }
+    );
 
     // Cek apakah user mengirim mataKuliahIds
     if (
@@ -52,11 +87,21 @@ export const createMahasiswa = async (req: Request, res: Response) => {
       );
 
       // Bulk Create (Masuk banyak sekaligus biar cepat)
-      await MahasiswaMatkul.bulkCreate(mahasiswaMatkulPayload);
+      await MahasiswaMatkul.bulkCreate(mahasiswaMatkulPayload, {
+        transaction: t,
+      });
     }
 
-    return res.status(200).json(dataSegar);
+    // Kalau sampai baris ini tidak ada error, baru simpan semuanya.
+    await t.commit();
+
+    return res.status(201).json(dataSegar);
   } catch (error) {
+    // 5. ROLLBACK (Batalkan Semua)
+    // Jika ada error apa pun (Validasi gagal, ID tidak ketemu, dll)
+    // Hapus data mahasiswa yang tadi sempat dibuat.
+    await t.rollback();
+
     if (error instanceof z.ZodError) {
       // Format error Zod menjadi Array yang rapi
       const formattedError = error.issues.map((err) => {
@@ -68,7 +113,7 @@ export const createMahasiswa = async (req: Request, res: Response) => {
 
     return res.status(500).json({
       msg: "Gagal bikin data",
-      error,
+      error: error instanceof Error ? error.message : "Internal server error",
     });
   }
 };
